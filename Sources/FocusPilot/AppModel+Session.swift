@@ -7,10 +7,12 @@ import FocusPilotCore
 extension AppModel {
     /// What the current focus session is doing, for the raccoon; nil
     /// when there is none.
-    /// Between task blocks, an approved plan's break or lunch counts too.
+    /// Without one, a running quick timer counts as working, and between
+    /// task blocks, an approved plan's break or lunch counts too.
     var raccoonActivity: RaccoonActivity? {
         guard let session = snapshot.activeSession else {
-            return RaccoonMoments.planBreak(raccoonPlan, at: .now, timeZone: .autoupdatingCurrent)
+            return RaccoonActivity(quickTimer: snapshot.quickTimer)
+                ?? RaccoonMoments.planBreak(raccoonPlan, at: .now, timeZone: .autoupdatingCurrent)
         }
         return RaccoonActivity(session.phase, isLunch: RaccoonMoments.isOnLunch(session, plan: raccoonPlan, runs: raccoonRuns,
                                                                               at: .now, timeZone: .autoupdatingCurrent))

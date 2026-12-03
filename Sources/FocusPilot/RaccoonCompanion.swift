@@ -22,6 +22,8 @@ final class RaccoonCompanionController {
     /// Room on each side, in art pixels, for the Walking pose's walk.
     static let sideRoom: CGFloat = 40
     static let margin: CGFloat = 12
+    /// Room under the raccoon for its time tag.
+    static let tagRoom: CGFloat = 22
     /// How long a peek stays when its caller gives no duration.
     static let defaultPeek: Duration = .seconds(8)
 
@@ -40,6 +42,8 @@ final class RaccoonCompanionController {
     /// Ticks the time in the hover bubble while the pointer is over the
     /// raccoon.
     private var hoverTimer: Timer?
+    /// Keeps the time tag under the raccoon current while it is on screen.
+    private var tagTimer: Timer?
     private var peekTask: Task<Void, Never>?
     private var observers: [Task<Void, Never>] = []
 
@@ -96,6 +100,7 @@ final class RaccoonCompanionController {
         let presence = RaccoonPresence.resolve(mode: model.displayPreferences.raccoonMode, activity: model.raccoonActivity,
                                                isWindowOpen: model.raccoonIsInWindow, peek: model.raccoonPeek,
                                                note: model.raccoonUnreadNote)
+        refreshTimeTag()
         guard presence != shown || (presence != nil && panel == nil) else { return }
         // Only the note changed: the pose keeps its motion.
         if let presence, let old = shown, panel != nil, presence.poseID == old.poseID, presence.message == old.message {
@@ -186,10 +191,14 @@ final class RaccoonCompanionController {
         placePanel()
         panel.orderFrontRegardless()
         refreshBubble()
+        refreshTimeTag()
+        startTagTimer()
         model.focusPanel.update()
     }
 
     private func hide() {
+        tagTimer?.invalidate()
+        tagTimer = nil
         stage?.setBubble(nil)
         panel?.followMouse(nil)
         panel?.orderOut(nil)
@@ -244,6 +253,34 @@ final class RaccoonCompanionController {
         return session.phase == .running ? "\(time) · \(session.action)" : "\(text.phase) · \(time) · \(session.action)"
     }
 
+    /// The minutes left under the raccoon, while a session or quick timer
+    /// runs (owner request, 2026-12-03).
+    private func refreshTimeTag() {
+        stage?.setTimeTag(RaccoonTimeTag.text(session: model.snapshot.activeSession,
+                                              quickTimer: model.snapshot.quickTimer, at: .now))
+    }
+
+    /// The tag reads whole minutes, so a few seconds late is fine.
+    private func startTagTimer() {
+        guard tagTimer == nil else { return }
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshTimeTag() }
+        }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        tagTimer = timer
+    }
+
+    /// A click shows the focus panel during a focus session; with only a
+    /// quick timer there is no panel, so it opens the window instead.
+    private func raccoonClicked() {
+        if model.snapshot.activeSession == nil { openPlanningWindow() } else { toggleFocusPanel() }
+    }
+
+    private func openPlanningWindow() {
+        model.planningWindowRequests += 1
+    }
+
     /// Opens or closes the focus panel above the raccoon.
     private func toggleFocusPanel() {
         guard let panel else { return }
@@ -256,7 +293,8 @@ final class RaccoonCompanionController {
     }
 
     private func makePanel(frameSize: CGFloat) -> RaccoonPanel {
-        let stage = RaccoonStageView(frameSize: frameSize, sideRoom: Self.sideRoom, pointsPerPixel: Self.pointsPerPixel)
+        let stage = RaccoonStageView(frameSize: frameSize, sideRoom: Self.sideRoom, pointsPerPixel: Self.pointsPerPixel,
+                                     tagRoom: Self.tagRoom)
         stage.onBubbleClick = { [weak self] in
             guard let self else { return }
             if model.raccoonPeek != nil {
@@ -267,7 +305,8 @@ final class RaccoonCompanionController {
                 toggleFocusPanel()
             }
         }
-        stage.onRaccoonClick = { [weak self] in self?.toggleFocusPanel() }
+        stage.onRaccoonClick = { [weak self] in self?.raccoonClicked() }
+        stage.onRaccoonDoubleClick = { [weak self] in self?.openPlanningWindow() }
         stage.onBubbleAction = { [weak self] action in self?.model.performRaccoonAction(action) }
         let panel = RaccoonPanel(contentRect: NSRect(origin: .zero, size: stage.frame.size),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -405,24 +444,33 @@ final class RaccoonStageView: NSView {
     var onBubbleAction: ((RaccoonPeekAction) -> Void)?
     /// A click on the raccoon itself; nil leaves clicks passing through.
     var onRaccoonClick: (() -> Void)?
+    /// A double click on the raccoon (owner request, 2026-12-03). While set,
+    /// a single click waits out the double-click interval first.
+    var onRaccoonDoubleClick: (() -> Void)?
     private let poseLayer = CALayer()
+    private let tagRoom: CGFloat
     private var bubble: RaccoonBubbleView?
+    private var timeTagView: RaccoonTagView?
+    private var pendingClick: Task<Void, Never>?
 
     /// `bubbleRoom` is the height kept above the raccoon for a speech
-    /// bubble; the planning window shows none.
-    init(frameSize: CGFloat, sideRoom: CGFloat, pointsPerPixel: CGFloat, bubbleRoom: CGFloat = bubbleHeight) {
+    /// bubble, `tagRoom` the height below it for the time tag; the planning
+    /// window shows neither.
+    init(frameSize: CGFloat, sideRoom: CGFloat, pointsPerPixel: CGFloat, bubbleRoom: CGFloat = bubbleHeight,
+         tagRoom: CGFloat = 0) {
         self.frameSize = frameSize
         self.sideRoom = sideRoom
         self.pointsPerPixel = pointsPerPixel
+        self.tagRoom = tagRoom
         let width = (frameSize + 2 * sideRoom) * pointsPerPixel
         super.init(frame: NSRect(x: 0, y: 0, width: bubbleRoom > 0 ? max(width, 240) : width,
-                                 height: frameSize * pointsPerPixel + bubbleRoom))
+                                 height: tagRoom + frameSize * pointsPerPixel + bubbleRoom))
         wantsLayer = true
         layer?.backgroundColor = .clear
         // The pose layer works in art pixels (y up), scaled to points.
         poseLayer.bounds = CGRect(x: 0, y: 0, width: frameSize, height: frameSize)
         poseLayer.anchorPoint = CGPoint(x: 1, y: 0)
-        poseLayer.position = CGPoint(x: bounds.maxX - sideRoom * pointsPerPixel, y: 0)
+        poseLayer.position = CGPoint(x: bounds.maxX - sideRoom * pointsPerPixel, y: tagRoom)
         poseLayer.transform = CATransform3DMakeScale(pointsPerPixel, pointsPerPixel, 1)
         layer?.addSublayer(poseLayer)
         setAccessibilityElement(true)
@@ -451,13 +499,43 @@ final class RaccoonStageView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        onRaccoonClick?()
+        pendingClick?.cancel()
+        pendingClick = nil
+        guard let onRaccoonDoubleClick else {
+            onRaccoonClick?()
+            return
+        }
+        if event.clickCount >= 2 { return onRaccoonDoubleClick() }
+        pendingClick = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
+            guard !Task.isCancelled else { return }
+            self?.onRaccoonClick?()
+        }
     }
 
     override func accessibilityPerformPress() -> Bool {
         guard let onRaccoonClick else { return false }
         onRaccoonClick()
         return true
+    }
+
+    /// Shows `text` in the tag under the raccoon, or hides it.
+    func setTimeTag(_ text: String?) {
+        guard tagRoom > 0 else { return }
+        setAccessibilityValue(text)
+        guard let text else {
+            timeTagView?.removeFromSuperview()
+            timeTagView = nil
+            return
+        }
+        let view = timeTagView ?? RaccoonTagView()
+        if timeTagView == nil {
+            addSubview(view)
+            timeTagView = view
+        }
+        view.setText(text)
+        let x = min(max(poseFrame.midX - view.frame.width / 2, 0), bounds.maxX - view.frame.width)
+        view.setFrameOrigin(NSPoint(x: x, y: (tagRoom - view.frame.height) / 2))
     }
 
     func show(pose: RaccoonPoseArt, layers: [RaccoonLayer: CGImage], motions: [String: RaccoonMotion], reduceMotion: Bool) {
@@ -471,14 +549,15 @@ final class RaccoonStageView: NSView {
                                                     : "Raccoon companion, \(pose.name)")
         if onRaccoonClick != nil {
             setAccessibilityRole(.button)
-            setAccessibilityHelp("Shows or hides the focus panel")
+            setAccessibilityHelp(onRaccoonDoubleClick != nil
+                ? "Shows or hides the focus panel; double-click opens FocusPilot" : "Shows or hides the focus panel")
         }
     }
 
     /// Centered over the raccoon, kept inside the view.
     private func bubbleOrigin(width: CGFloat) -> NSPoint {
         let x = min(max(poseFrame.midX - width / 2, 0), bounds.maxX - width)
-        return NSPoint(x: x, y: frameSize * pointsPerPixel - 4)
+        return NSPoint(x: x, y: tagRoom + frameSize * pointsPerPixel - 4)
     }
 
     /// Shows `message` in the bubble, with a button per action. A bubble
@@ -602,6 +681,45 @@ final class RaccoonBubbleView: NSView {
     @objc private func pressed(_ sender: RaccoonBubbleButton) {
         onAction?(sender.peekAction)
     }
+}
+
+/// The time left under the floating raccoon, styled like the bubble but
+/// smaller. It takes no clicks: they pass through to what is behind.
+final class RaccoonTagView: NSView {
+    static let padding = NSSize(width: 7, height: 2)
+
+    private let label = NSTextField(labelWithString: "")
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 7
+        layer?.borderWidth = 1
+        label.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
+        label.textColor = .labelColor
+        addSubview(label)
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func setText(_ text: String) {
+        guard text != label.stringValue else { return }
+        label.stringValue = text
+        let size = label.fittingSize
+        setFrameSize(NSSize(width: size.width + 2 * Self.padding.width, height: size.height + 2 * Self.padding.height))
+        label.frame = NSRect(origin: NSPoint(x: Self.padding.width, y: Self.padding.height), size: size)
+    }
+
+    override func updateLayer() {
+        layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        layer?.borderColor = NSColor.separatorColor.cgColor
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// A small button under the bubble's message.
