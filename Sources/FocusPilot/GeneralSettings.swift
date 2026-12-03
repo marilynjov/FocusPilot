@@ -46,7 +46,7 @@ struct GeneralSettings: View {
                         }
                     }
                 }
-                Text("While a task or quick timer is under way, the raccoon is in the corner of this window: working, sitting while paused, or with coffee on a break. When you switch to another app, it moves to the bottom-right corner of the screen this window is on, above other windows, with the minutes left under it. With this window closed, it uses the screen you choose here. On screen it replaces the focus panel: point at it to see the exact time left, click it to open the panel, and double-click it to open this window. With Reduce Motion on, it stays still.")
+                Text("While a task is under way, the raccoon is in the corner of this window: working, sitting while paused, or with coffee on a break. When you switch to another app, it moves to the bottom-right corner of the screen this window is on, above other windows, with the minutes left under it; it shows there during a quick timer too. With this window closed, it uses the screen you choose here. On screen it replaces the focus panel: point at it to see the exact time left, click it to open the panel, and double-click it to open this window. With no task under way, a click opens this window. With Reduce Motion on, it stays still.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

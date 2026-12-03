@@ -97,7 +97,7 @@ final class RaccoonCompanionController {
 
     /// Shows, changes or hides the raccoon for the current mode and session.
     func update() {
-        let presence = RaccoonPresence.resolve(mode: model.displayPreferences.raccoonMode, activity: model.raccoonActivity,
+        let presence = RaccoonPresence.resolve(mode: model.displayPreferences.raccoonMode, activity: model.floatingRaccoonActivity,
                                                isWindowOpen: model.raccoonIsInWindow, peek: model.raccoonPeek,
                                                note: model.raccoonUnreadNote)
         refreshTimeTag()
@@ -246,10 +246,14 @@ final class RaccoonCompanionController {
     }
 
     private var hoverText: String? {
-        guard let session = model.snapshot.activeSession else { return nil }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard let session = model.snapshot.activeSession else {
+            guard let timer = model.snapshot.quickTimer, timer.isRunning else { return nil }
+            let time = reduceMotion ? QuickTimerText.minutesStatus(timer, at: .now) : QuickTimerText.status(timer, at: .now)
+            return "\(time) · \(QuickTimerText.title(timer))"
+        }
         let text = SessionText(session)
-        let time = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            ? text.minutesLeft(at: .now) : "\(text.timeLeft(at: .now)) left"
+        let time = reduceMotion ? text.minutesLeft(at: .now) : "\(text.timeLeft(at: .now)) left"
         return session.phase == .running ? "\(time) · \(session.action)" : "\(text.phase) · \(time) · \(session.action)"
     }
 
@@ -258,6 +262,17 @@ final class RaccoonCompanionController {
     private func refreshTimeTag() {
         stage?.setTimeTag(RaccoonTimeTag.text(session: model.snapshot.activeSession,
                                               quickTimer: model.snapshot.quickTimer, at: .now))
+        refreshClicks()
+    }
+
+    /// With a focus session, a click shows the focus panel and a double
+    /// click opens the window (owner request, 2026-12-03). Without one there
+    /// is no panel, so a click opens the window at once.
+    private func refreshClicks() {
+        guard let stage else { return }
+        let hasPanel = model.snapshot.activeSession != nil
+        stage.onRaccoonDoubleClick = hasPanel ? { [weak self] in self?.openPlanningWindow() } : nil
+        stage.clickHelp = hasPanel ? "Shows or hides the focus panel. Double-click to open FocusPilot" : "Opens FocusPilot"
     }
 
     /// The tag reads whole minutes, so a few seconds late is fine.
@@ -271,8 +286,8 @@ final class RaccoonCompanionController {
         tagTimer = timer
     }
 
-    /// A click shows the focus panel during a focus session; with only a
-    /// quick timer there is no panel, so it opens the window instead.
+    /// A click shows the focus panel during a focus session; without one
+    /// there is no panel, so it opens the window instead.
     private func raccoonClicked() {
         if model.snapshot.activeSession == nil { openPlanningWindow() } else { toggleFocusPanel() }
     }
@@ -306,7 +321,6 @@ final class RaccoonCompanionController {
             }
         }
         stage.onRaccoonClick = { [weak self] in self?.raccoonClicked() }
-        stage.onRaccoonDoubleClick = { [weak self] in self?.openPlanningWindow() }
         stage.onBubbleAction = { [weak self] action in self?.model.performRaccoonAction(action) }
         let panel = RaccoonPanel(contentRect: NSRect(origin: .zero, size: stage.frame.size),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -446,7 +460,13 @@ final class RaccoonStageView: NSView {
     var onRaccoonClick: (() -> Void)?
     /// A double click on the raccoon (owner request, 2026-12-03). While set,
     /// a single click waits out the double-click interval first.
-    var onRaccoonDoubleClick: (() -> Void)?
+    var onRaccoonDoubleClick: (() -> Void)? {
+        didSet { updateClickAccessibility() }
+    }
+    /// What a click on the raccoon does, for VoiceOver.
+    var clickHelp = "Shows or hides the focus panel" {
+        didSet { updateClickAccessibility() }
+    }
     private let poseLayer = CALayer()
     private let tagRoom: CGFloat
     private var bubble: RaccoonBubbleView?
@@ -505,9 +525,12 @@ final class RaccoonStageView: NSView {
             onRaccoonClick?()
             return
         }
-        if event.clickCount >= 2 { return onRaccoonDoubleClick() }
+        if event.clickCount == 2 { return onRaccoonDoubleClick() }
+        guard event.clickCount == 1 else { return }
+        // A little past the interval, so a busy main thread cannot run the
+        // single click before the second click arrives.
         pendingClick = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
+            try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval + 0.05))
             guard !Task.isCancelled else { return }
             self?.onRaccoonClick?()
         }
@@ -517,6 +540,20 @@ final class RaccoonStageView: NSView {
         guard let onRaccoonClick else { return false }
         onRaccoonClick()
         return true
+    }
+
+    /// VoiceOver presses the raccoon for a click and gets "Open FocusPilot"
+    /// as an action for the double click.
+    private func updateClickAccessibility() {
+        guard onRaccoonClick != nil else { return }
+        setAccessibilityRole(.button)
+        setAccessibilityHelp(clickHelp)
+        setAccessibilityCustomActions(onRaccoonDoubleClick == nil ? nil : [
+            NSAccessibilityCustomAction(name: "Open FocusPilot") { [weak self] in
+                self?.onRaccoonDoubleClick?()
+                return true
+            },
+        ])
     }
 
     /// Shows `text` in the tag under the raccoon, or hides it.
@@ -545,13 +582,8 @@ final class RaccoonStageView: NSView {
         RaccoonRig(pose: pose, images: layers, motions: motions, frameSize: frameSize, animates: !reduceMotion)
             .build(into: poseLayer)
         CATransaction.commit()
-        setAccessibilityLabel(onRaccoonClick != nil ? "Raccoon companion, \(pose.name). Shows the focus panel"
-                                                    : "Raccoon companion, \(pose.name)")
-        if onRaccoonClick != nil {
-            setAccessibilityRole(.button)
-            setAccessibilityHelp(onRaccoonDoubleClick != nil
-                ? "Shows or hides the focus panel; double-click opens FocusPilot" : "Shows or hides the focus panel")
-        }
+        setAccessibilityLabel("Raccoon companion, \(pose.name)")
+        updateClickAccessibility()
     }
 
     /// Centered over the raccoon, kept inside the view.
@@ -697,6 +729,8 @@ final class RaccoonTagView: NSView {
         layer?.borderWidth = 1
         label.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
         label.textColor = .labelColor
+        // The stage reads the time as its value.
+        label.setAccessibilityElement(false)
         addSubview(label)
         setAccessibilityElement(false)
     }

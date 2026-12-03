@@ -57,3 +57,27 @@ struct RaccoonTimeTagTests {
         #expect(RaccoonActivity(quickTimer: nil) == nil)
     }
 }
+
+extension RaccoonTimeTagTests {
+    @Test func timePastTheEndReadsZero() {
+        #expect(RaccoonTimeTag.text(session: session(.running), quickTimer: nil, at: at(26 * 60)) == "0 min")
+        let onBreak = session(.onBreak(until: at(10 * 60)))
+        #expect(RaccoonTimeTag.text(session: onBreak, quickTimer: nil, at: at(11 * 60)) == "Break · 0 min")
+    }
+
+    @Test func aQuickTimerAtItsEndSaysTimesUp() {
+        #expect(RaccoonTimeTag.text(session: nil, quickTimer: timer(), at: at(20 * 60)) == "Time’s up")
+    }
+
+    @Test func anEndedSessionLeavesTheQuickTimersTime() {
+        let ended = session(.ended(at: at(60), reason: .completed))
+        #expect(RaccoonTimeTag.text(session: ended, quickTimer: timer(), at: at(10 * 60)) == "10 min")
+    }
+
+    @Test func aQuickTimerShowsTheWorkingRaccoonWithItsNote() {
+        let presence = RaccoonPresence.resolve(mode: .staysOnScreen, activity: RaccoonActivity(quickTimer: timer()),
+                                               isWindowOpen: false, peek: nil, note: "1 result to review")
+        #expect(presence?.poseID == RaccoonPresence.workingPose)
+        #expect(presence?.note == "1 result to review")
+    }
+}
