@@ -221,7 +221,8 @@ final class RaccoonCompanionController {
         let actions = shown?.message != nil ? model.raccoonPeek?.actions ?? [] : []
         if stage?.bubbleMessage != message || stage?.bubbleDetail != detail || stage?.bubbleActions != actions {
             let toolTip = isShowingNote ? "Click to open the Review queue"
-                : model.raccoonPeek == nil ? "Click to show the focus panel"
+                : model.raccoonPeek == nil
+                    ? model.snapshot.activeSession == nil ? "Click to open FocusPilot" : "Click to show the focus panel"
                 : actions.isEmpty ? "Click to dismiss" : "Click the message to dismiss"
             stage?.setBubble(message, detail: detail, actions: actions, toolTip: toolTip)
         }
@@ -324,7 +325,7 @@ final class RaccoonCompanionController {
             } else if isShowingNote {
                 model.openReviewQueue()
             } else {
-                toggleFocusPanel()
+                raccoonClicked()
             }
         }
         stage.onRaccoonClick = { [weak self] in self?.raccoonClicked() }
@@ -530,7 +531,8 @@ final class RaccoonStageView: NSView {
         pendingClick?.cancel()
         pendingClick = nil
         guard let onRaccoonDoubleClick else {
-            onRaccoonClick?()
+            // Without a double click the second click would repeat the first.
+            if event.clickCount == 1 { onRaccoonClick?() }
             return
         }
         if event.clickCount == 2 { return onRaccoonDoubleClick() }
@@ -627,8 +629,9 @@ final class RaccoonStageView: NSView {
 }
 
 /// The speech bubble: a message, an optional smaller, fainter line under
-/// it, and, for some reminders (D12), a row of buttons under them. Clicking elsewhere on it ends the peek. It and its
-/// buttons accept the first click, since its panel is never key.
+/// it, and, for some reminders (D12), a row of buttons under them.
+/// Clicking elsewhere on it ends the peek. It and its buttons accept the
+/// first click, since its panel is never key.
 final class RaccoonBubbleView: NSView {
     static let padding = NSSize(width: 12, height: 8)
     static let buttonSpacing: CGFloat = 6
