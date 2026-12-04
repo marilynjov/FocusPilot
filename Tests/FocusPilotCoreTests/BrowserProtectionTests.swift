@@ -91,6 +91,7 @@ struct BrowserProtectionTests {
         #expect(status(chromeRunning: false).isChromeClosed)
         #expect(!status().isChromeClosed)
         #expect(!status([], chromeRunning: false).isChromeClosed)
+        #expect(!status(chromeRunning: false, inSession: true, front: .unsupported(name: "Arc")).isChromeClosed)
     }
 
     @Test func afterARestartOrWakeTheStatusIsUnknownUntilConfirmed() {

@@ -47,8 +47,9 @@ public struct BrowserProtection: Equatable, Sendable {
     /// "Browsers", since Safari is never verified.
     public var footer: String
     public var detail: String?
-    /// Chrome is set up but closed: nothing to fix, so the focus panel
-    /// leaves the line out (owner request, 2026-12-03).
+    /// Chrome is closed, with the extension set up at some point: nothing to
+    /// fix now, so the focus panel leaves the line out (owner request,
+    /// 2026-12-03).
     public var isChromeClosed = false
     /// FocusPilot can't see Safari's blocker, so this line never changes.
     public let safari = "Safari · external blocker, not verified"
