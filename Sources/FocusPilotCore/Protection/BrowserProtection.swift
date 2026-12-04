@@ -47,6 +47,9 @@ public struct BrowserProtection: Equatable, Sendable {
     /// "Browsers", since Safari is never verified.
     public var footer: String
     public var detail: String?
+    /// Chrome is set up but closed: nothing to fix, so the focus panel
+    /// leaves the line out (owner request, 2026-12-03).
+    public var isChromeClosed = false
     /// FocusPilot can't see Safari's blocker, so this line never changes.
     public let safari = "Safari · external blocker, not verified"
 
@@ -66,6 +69,7 @@ public struct BrowserProtection: Equatable, Sendable {
                       "Load the FocusPilot extension in Chrome: Settings › Blocking › Chrome")
         } else if !chromeRunning {
             self.init(.unknown, "Chrome not running", "Chrome · Unknown", "It gets the current policy when it opens")
+            isChromeClosed = true
         } else if connected.isEmpty {
             // Before the confirmation check: a turned-off extension never confirms.
             self.init(.degraded, "Chrome extension not connected", "Chrome · Disconnected",

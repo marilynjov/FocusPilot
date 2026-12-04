@@ -85,6 +85,14 @@ struct BrowserProtectionTests {
         #expect(s.detail == "It gets the current policy when it opens")
     }
 
+    // The focus panel leaves this line out: the owner doesn't always use
+    // Chrome (owner request, 2026-12-03).
+    @Test func onlyAClosedChromeIsWorthLeavingOut() {
+        #expect(status(chromeRunning: false).isChromeClosed)
+        #expect(!status().isChromeClosed)
+        #expect(!status([], chromeRunning: false).isChromeClosed)
+    }
+
     @Test func afterARestartOrWakeTheStatusIsUnknownUntilConfirmed() {
         let s = status(confirmed: false)
 
