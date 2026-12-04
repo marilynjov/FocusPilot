@@ -245,16 +245,22 @@ final class RaccoonCompanionController {
         }
     }
 
+    /// The quick timer's line, then the session's, one under the other
+    /// when both run.
     private var hoverText: String? {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        guard let session = model.snapshot.activeSession else {
-            guard let timer = model.snapshot.quickTimer, timer.isRunning else { return nil }
+        let timerLine = model.snapshot.quickTimer.flatMap { timer -> String? in
+            guard timer.isRunning else { return nil }
             let time = reduceMotion ? QuickTimerText.minutesStatus(timer, at: .now) : QuickTimerText.status(timer, at: .now)
             return "\(time) · \(QuickTimerText.title(timer))"
         }
-        let text = SessionText(session)
-        let time = reduceMotion ? text.minutesLeft(at: .now) : "\(text.timeLeft(at: .now)) left"
-        return session.phase == .running ? "\(time) · \(session.action)" : "\(text.phase) · \(time) · \(session.action)"
+        let sessionLine = model.snapshot.activeSession.map { session in
+            let text = SessionText(session)
+            let time = reduceMotion ? text.minutesLeft(at: .now) : "\(text.timeLeft(at: .now)) left"
+            return session.phase == .running ? "\(time) · \(session.action)" : "\(text.phase) · \(time) · \(session.action)"
+        }
+        let lines = [timerLine, sessionLine].compactMap(\.self)
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     /// The minutes left under the raccoon, while a session or quick timer

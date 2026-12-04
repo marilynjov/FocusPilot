@@ -40,8 +40,10 @@ struct RaccoonTimeTagTests {
         #expect(RaccoonTimeTag.text(session: nil, quickTimer: timer(), at: at(21 * 60)) == "Time’s up")
     }
 
-    @Test func theSessionWinsOverAQuickTimer() {
-        #expect(RaccoonTimeTag.text(session: session(.running), quickTimer: timer(), at: at(60)) == "24 min")
+    // Owner request, 2026-12-03, reversing the first choice of the session's time.
+    @Test func theQuickTimerWinsOverASession() {
+        #expect(RaccoonTimeTag.text(session: session(.running), quickTimer: timer(), at: at(60)) == "19 min")
+        #expect(RaccoonTimeTag.text(session: session(.running), quickTimer: timer(endedAt: at(30)), at: at(60)) == "24 min")
     }
 
     @Test func nothingRunningShowsNoTag() {
