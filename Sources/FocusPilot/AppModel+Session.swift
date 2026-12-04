@@ -16,6 +16,14 @@ extension AppModel {
                                                                               at: .now, timeZone: .autoupdatingCurrent))
     }
 
+    /// The floating raccoon's activity: as `raccoonActivity`, else working
+    /// while a quick timer runs (owner request, 2026-12-03). The window's
+    /// raccoon leaves the timer out, so the Now card's raccoon never looks
+    /// busy with a task nothing is running on.
+    var floatingRaccoonActivity: RaccoonActivity? {
+        raccoonActivity ?? RaccoonActivity(quickTimer: snapshot.quickTimer)
+    }
+
     /// The session that just reached its planned end, while "Keep going"
     /// is still offered (as long as the raccoon's "Time's up" stays).
     var keepGoingOffer: FocusSession? {
