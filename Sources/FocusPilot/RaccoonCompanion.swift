@@ -214,15 +214,16 @@ final class RaccoonCompanionController {
     /// note itself the note stays, so it can be clicked.
     private func refreshBubble() {
         let showsTime = hovered == .raccoon || (hovered == .bubble && shown?.note == nil)
-        let time = shown?.message == nil && showsTime ? hoverText : nil
-        let message = shown?.message ?? time ?? shown?.note
+        let time = shown?.message == nil && showsTime ? hoverLines : nil
+        let message = shown?.message ?? time?.main ?? shown?.note
+        let detail = time?.detail
         isShowingNote = shown?.message == nil && time == nil && message != nil
         let actions = shown?.message != nil ? model.raccoonPeek?.actions ?? [] : []
-        if stage?.bubbleMessage != message || stage?.bubbleActions != actions {
+        if stage?.bubbleMessage != message || stage?.bubbleDetail != detail || stage?.bubbleActions != actions {
             let toolTip = isShowingNote ? "Click to open the Review queue"
                 : model.raccoonPeek == nil ? "Click to show the focus panel"
                 : actions.isEmpty ? "Click to dismiss" : "Click the message to dismiss"
-            stage?.setBubble(message, actions: actions, toolTip: toolTip)
+            stage?.setBubble(message, detail: detail, actions: actions, toolTip: toolTip)
         }
     }
 
@@ -245,9 +246,9 @@ final class RaccoonCompanionController {
         }
     }
 
-    /// The quick timer's line, then the session's, one under the other
-    /// when both run.
-    private var hoverText: String? {
+    /// The quick timer's line, then the session's, smaller and fainter
+    /// under it when both run (owner request, 2026-12-03).
+    private var hoverLines: (main: String, detail: String?)? {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let timerLine = model.snapshot.quickTimer.flatMap { timer -> String? in
             guard timer.isRunning else { return nil }
@@ -259,8 +260,8 @@ final class RaccoonCompanionController {
             let time = reduceMotion ? text.minutesLeft(at: .now) : "\(text.timeLeft(at: .now)) left"
             return session.phase == .running ? "\(time) · \(session.action)" : "\(text.phase) · \(time) · \(session.action)"
         }
-        let lines = [timerLine, sessionLine].compactMap(\.self)
-        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+        guard let main = timerLine ?? sessionLine else { return nil }
+        return (main, timerLine == nil ? nil : sessionLine)
     }
 
     /// The minutes left under the raccoon, while a session or quick timer
@@ -515,6 +516,7 @@ final class RaccoonStageView: NSView {
 
     var bubbleFrame: NSRect? { bubble?.frame }
     var bubbleMessage: String? { bubble?.message }
+    var bubbleDetail: String? { bubble?.detail }
     var bubbleActions: [RaccoonPeekAction] { bubble?.actions ?? [] }
     /// Where the raccoon is drawn, in this view's coordinates.
     var poseFrame: NSRect { poseLayer.frame }
@@ -601,9 +603,9 @@ final class RaccoonStageView: NSView {
     /// Shows `message` in the bubble, with a button per action. A bubble
     /// already shown with the same buttons changes its text in place, so the
     /// time ticking while hovered does not redraw it.
-    func setBubble(_ message: String?, actions: [RaccoonPeekAction] = [], toolTip: String? = nil) {
+    func setBubble(_ message: String?, detail: String? = nil, actions: [RaccoonPeekAction] = [], toolTip: String? = nil) {
         if let message, let bubble, bubble.actions == actions {
-            bubble.setMessage(message)
+            bubble.setMessage(message, detail: detail)
             bubble.toolTip = toolTip
             bubble.setAccessibilityHelp(toolTip)
             bubble.setFrameOrigin(bubbleOrigin(width: bubble.frame.width))
@@ -612,7 +614,7 @@ final class RaccoonStageView: NSView {
         bubble?.removeFromSuperview()
         bubble = nil
         if let message {
-            let view = RaccoonBubbleView(message: message, actions: actions, maxWidth: bounds.width)
+            let view = RaccoonBubbleView(message: message, detail: detail, actions: actions, maxWidth: bounds.width)
             view.setFrameOrigin(bubbleOrigin(width: view.frame.width))
             view.toolTip = toolTip
             view.setAccessibilityHelp(toolTip)
@@ -624,8 +626,8 @@ final class RaccoonStageView: NSView {
     }
 }
 
-/// The speech bubble: a message and, for some reminders (D12), a row of
-/// buttons under it. Clicking elsewhere on it ends the peek. It and its
+/// The speech bubble: a message, an optional smaller, fainter line under
+/// it, and, for some reminders (D12), a row of buttons under them. Clicking elsewhere on it ends the peek. It and its
 /// buttons accept the first click, since its panel is never key.
 final class RaccoonBubbleView: NSView {
     static let padding = NSSize(width: 12, height: 8)
@@ -634,12 +636,13 @@ final class RaccoonBubbleView: NSView {
     var onClick: (() -> Void)?
     var onAction: ((RaccoonPeekAction) -> Void)?
     private(set) var message: String
+    private(set) var detail: String?
     let actions: [RaccoonPeekAction]
     private let label: NSTextField
     private let buttons: [RaccoonBubbleButton]
     private let maxWidth: CGFloat
 
-    init(message: String, actions: [RaccoonPeekAction] = [], maxWidth: CGFloat) {
+    init(message: String, detail: String? = nil, actions: [RaccoonPeekAction] = [], maxWidth: CGFloat) {
         self.message = message
         self.actions = actions
         self.maxWidth = maxWidth
@@ -661,14 +664,24 @@ final class RaccoonBubbleView: NSView {
         }
         setAccessibilityElement(true)
         setAccessibilityRole(actions.isEmpty ? .button : .group)
-        setMessage(message)
+        setMessage(message, detail: detail)
     }
 
     /// Changes the text and fits the bubble to it, buttons right-aligned
     /// below.
-    func setMessage(_ message: String) {
+    func setMessage(_ message: String, detail: String? = nil) {
         self.message = message
-        label.stringValue = message
+        self.detail = detail
+        if let detail, let font = label.font {
+            let text = NSMutableAttributedString(string: message, attributes: [.font: font, .foregroundColor: NSColor.labelColor])
+            text.append(NSAttributedString(string: "\n" + detail, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]))
+            label.attributedStringValue = text
+        } else {
+            label.stringValue = message
+        }
         let text = label.fittingSize
         let row = buttons.map(\.fittingSize)
         let rowWidth = row.map(\.width).reduce(0, +) + Self.buttonSpacing * CGFloat(max(row.count - 1, 0))
@@ -685,7 +698,7 @@ final class RaccoonBubbleView: NSView {
             button.frame = NSRect(x: x, y: pad.height, width: size.width, height: size.height)
             x -= Self.buttonSpacing
         }
-        setAccessibilityLabel(message)
+        setAccessibilityLabel(detail.map { "\(message). \($0)" } ?? message)
     }
 
     @available(*, unavailable)
