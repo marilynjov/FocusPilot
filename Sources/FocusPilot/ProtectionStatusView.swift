@@ -9,6 +9,9 @@ struct ProtectionStatusView: View {
     var showsDetail = true
     var showsSafari = true
     var showsWeek = true
+    /// The focus panel leaves out "Chrome not running", since the owner
+    /// doesn't always use Chrome (owner request, 2026-12-03).
+    var hidesClosedChrome = false
 
     var body: some View {
         if model.snapshot.isObserveOnly {
@@ -20,7 +23,9 @@ struct ProtectionStatusView: View {
 
     private var lines: some View {
         VStack(alignment: .leading, spacing: 6) {
-            BrowserStatusLine(status: model.browserProtection, showsDetail: showsDetail)
+            if !(hidesClosedChrome && model.browserProtection.isChromeClosed) {
+                BrowserStatusLine(status: model.browserProtection, showsDetail: showsDetail)
+            }
             if showsSafari {
                 StatusLine(model.browserProtection.safari, symbol: "questionmark.circle", color: .secondary)
             }
